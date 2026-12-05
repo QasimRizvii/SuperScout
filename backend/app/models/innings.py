@@ -3,7 +3,7 @@ SuperScout Backend — Innings Model
 """
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import Integer, Float, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, func
+from sqlalchemy import Boolean, Integer, Float, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -25,6 +25,9 @@ class Innings(Base):
     run_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     extras: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     powerplay_runs: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_super_over: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    target_runs: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    target_overs: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

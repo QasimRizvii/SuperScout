@@ -3,7 +3,7 @@ SuperScout Backend — Match Model
 """
 from datetime import date, datetime
 from typing import Optional, List
-from sqlalchemy import String, Date, DateTime, ForeignKey, Enum as SQLEnum, func
+from sqlalchemy import Integer, String, Date, DateTime, ForeignKey, Enum as SQLEnum, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -15,6 +15,9 @@ class Match(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     external_id: Mapped[Optional[str]] = mapped_column(String(100), unique=True, nullable=True, index=True)
+    competition_id: Mapped[Optional[int]] = mapped_column(ForeignKey("competitions.id"), nullable=True, index=True)
+    season_id: Mapped[Optional[int]] = mapped_column(ForeignKey("seasons.id"), nullable=True, index=True)
+    source_id: Mapped[Optional[int]] = mapped_column(ForeignKey("data_sources.id"), nullable=True, index=True)
     season: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     match_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     match_type: Mapped[MatchType] = mapped_column(
@@ -25,12 +28,16 @@ class Match(Base):
     )
     competition: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(50), default="completed", nullable=False, index=True)
+    balls_per_over: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    overs_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     venue_id: Mapped[int] = mapped_column(ForeignKey("venues.id"), nullable=False, index=True)
     team_1_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False, index=True)
     team_2_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False, index=True)
     winner_team_id: Mapped[Optional[int]] = mapped_column(ForeignKey("teams.id"), nullable=True)
     toss_winner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("teams.id"), nullable=True)
     toss_decision: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    player_of_match_id: Mapped[Optional[int]] = mapped_column(ForeignKey("players.id"), nullable=True)
+    outcome_result: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     result_description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(

@@ -3,7 +3,7 @@ SuperScout Backend — Bowling Performance Model
 """
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import Integer, Float, DateTime, ForeignKey, CheckConstraint, func
+from sqlalchemy import Integer, Float, DateTime, ForeignKey, CheckConstraint, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -40,6 +40,7 @@ class BowlingPerformance(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("match_id", "innings_id", "player_id", name="uq_bowling_match_innings_player"),
         CheckConstraint("runs_conceded >= 0", name="chk_bowling_runs_non_negative"),
         CheckConstraint("balls_bowled >= 0", name="chk_bowling_balls_non_negative"),
         CheckConstraint("wickets >= 0", name="chk_bowling_wickets_non_negative"),

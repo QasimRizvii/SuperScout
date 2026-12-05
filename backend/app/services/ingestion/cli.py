@@ -5,16 +5,18 @@ Usage:
   python -m app.services.ingestion.cli import --file <path> [--entity players|teams|venues|matches|all] [--dry-run]
   python -m app.services.ingestion.cli validate --file <path> [--entity players|teams|venues|matches]
   python -m app.services.ingestion.cli import-sample [--dry-run]
+  python -m app.services.ingestion.cli import-cricsheet [--archive <path>] [--people <path>] [--limit N] [--dry-run]
 """
 import argparse
 import sys
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from app.db.session import SessionLocal
 from app.services.ingestion.pipeline import IngestionPipeline
 from app.services.ingestion.loader import DatabaseLoader
 from app.services.ingestion.schemas import IngestionReport, RecordStatus
+from app.services.ingestion.cricsheet_ingestor import CricsheetIPLIngestor
 
 
 def get_sample_dir() -> Path:
@@ -65,6 +67,42 @@ def run_sample_import(is_dry_run: bool = False) -> None:
             print(rep.format_cli_summary())
 
 
+def get_raw_cricsheet_dir() -> Path:
+    """Resolve workspace root data/raw/cricsheet directory."""
+    return Path(__file__).resolve().parents[4] / "data" / "raw" / "cricsheet"
+
+
+def run_cricsheet_import(
+    archive_path: Optional[str] = None,
+    people_path: Optional[str] = None,
+    limit: Optional[int] = None,
+    is_dry_run: bool = False,
+) -> None:
+    """Run Cricsheet IPL JSON archive ingestion into PostgreSQL."""
+    raw_dir = get_raw_cricsheet_dir()
+    archive = Path(archive_path) if archive_path else (raw_dir / "ipl_json.zip")
+    people = Path(people_path) if people_path else (raw_dir / "people.csv")
+
+    if not archive.exists():
+        print(f"Error: Cricsheet archive not found at '{archive}'")
+        sys.exit(1)
+
+    with SessionLocal() as db:
+        ingestor = CricsheetIPLIngestor(db=db, triggered_by="cli")
+        run = ingestor.ingest_archive(
+            archive_path=archive,
+            people_csv_path=people if people.exists() else None,
+            limit=limit,
+            dry_run=is_dry_run,
+        )
+        print(
+            f"[Cricsheet Import] batch={run.batch_id} status={run.status} "
+            f"files={run.files_total} processed={run.matches_processed} "
+            f"inserted={run.matches_inserted} skipped={run.matches_skipped} "
+            f"deliveries={run.deliveries_inserted} warnings={run.warnings_count} failed={run.records_failed}"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(prog="superscout-ingest", description="SuperScout Cricket Data Ingestion CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -94,10 +132,26 @@ def main():
     sample_parser = subparsers.add_parser("import-sample", help="Import default deterministic sample dataset from data/sample/")
     sample_parser.add_argument("--dry-run", action="store_true", help="Run sample import in dry-run mode")
 
+    # Command: import-cricsheet
+    cs_parser = subparsers.add_parser("import-cricsheet", help="Import authorized Cricsheet IPL JSON archive")
+    cs_parser.add_argument("--archive", help="Path to ipl_json.zip (defaults to data/raw/cricsheet/ipl_json.zip)")
+    cs_parser.add_argument("--people", help="Path to Cricsheet people.csv (defaults to data/raw/cricsheet/people.csv)")
+    cs_parser.add_argument("--limit", type=int, default=None, help="Optional limit on number of match JSON files")
+    cs_parser.add_argument("--dry-run", action="store_true", help="Validate and simulate import without committing")
+
     args = parser.parse_args()
 
     if args.command == "import-sample":
         run_sample_import(is_dry_run=args.dry_run)
+        return
+
+    if args.command == "import-cricsheet":
+        run_cricsheet_import(
+            archive_path=args.archive,
+            people_path=args.people,
+            limit=args.limit,
+            is_dry_run=args.dry_run,
+        )
         return
 
     file_path = Path(args.file)

@@ -27,10 +27,12 @@ def list_players(
     nationality: Optional[str] = Query(None, description="Filter by nationality"),
     is_wicketkeeper: Optional[bool] = Query(None, description="Filter wicketkeeper status"),
     is_active: Optional[bool] = Query(None, description="Filter active status"),
+    sort_by: str = Query("name", pattern="^(name|role|created_at)$", description="Sort field"),
+    sort_dir: str = Query("asc", pattern="^(asc|desc)$", description="Sort direction"),
     db: Session = Depends(get_db),
 ):
     """
-    List players with pagination, case-insensitive search, and rich filtering.
+    List players with pagination, case-insensitive search, sorting, and rich filtering.
     """
     items, total = PlayerService.get_players(
         db,
@@ -44,6 +46,8 @@ def list_players(
         nationality=nationality,
         is_wicketkeeper=is_wicketkeeper,
         is_active=is_active,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
     )
     total_pages = math.ceil(total / page_size) if total > 0 else 0
 

@@ -18,6 +18,8 @@ from app.api.v1.endpoints import (
     data_quality,
     executive,
     match_intelligence,
+    historical,
+    data_centre,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -37,3 +39,5 @@ router.include_router(scouting.router, prefix="/scouting", tags=["Scouting Intel
 router.include_router(data_quality.router)
 router.include_router(executive.router)
 router.include_router(match_intelligence.router)
+router.include_router(historical.router)
+router.include_router(data_centre.router)

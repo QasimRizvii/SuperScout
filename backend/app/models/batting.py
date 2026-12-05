@@ -3,7 +3,7 @@ SuperScout Backend — Batting Performance Model
 """
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import Integer, Float, String, DateTime, ForeignKey, CheckConstraint, func
+from sqlalchemy import Integer, Float, String, DateTime, ForeignKey, CheckConstraint, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -44,6 +44,7 @@ class BattingPerformance(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("match_id", "innings_id", "player_id", name="uq_batting_match_innings_player"),
         CheckConstraint("runs >= 0", name="chk_batting_runs_non_negative"),
         CheckConstraint("balls_faced >= 0", name="chk_batting_balls_non_negative"),
         CheckConstraint("fours >= 0", name="chk_batting_fours_non_negative"),

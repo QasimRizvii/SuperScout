@@ -13,6 +13,7 @@ import {
   Activity,
   ChevronRight,
   Cpu,
+  Database,
   LayoutDashboard,
   Swords,
   Target,
@@ -37,6 +38,7 @@ const navItems: NavItem[] = [
   { label: "Playing XI", href: "/playing-xi", icon: Cpu },
   { label: "Matchups", href: "/matchups", icon: Swords },
   { label: "Super Over", href: "/super-over", icon: Zap },
+  { label: "Data Centre", href: "/data-centre", icon: Database },
 ];
 
 export const Sidebar: React.FC = () => {

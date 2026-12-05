@@ -24,6 +24,17 @@ from app.models.matchup import PlayerMatchup
 from app.models.auction import Auction, AuctionTransaction
 from app.models.scouting import ScoutingWatchlist, ScoutingNote
 from app.models.provenance import DataProvenanceLog
+from app.models.foundation import (
+    DataSource,
+    DataImportRun,
+    Franchise,
+    Competition,
+    Season,
+    Delivery,
+    FieldingPerformance,
+    SquadMembership,
+    PlayerRoleHistory,
+)
 
 __all__ = [
     "PlayerRole",
@@ -47,5 +58,14 @@ __all__ = [
     "ScoutingWatchlist",
     "ScoutingNote",
     "DataProvenanceLog",
+    "DataSource",
+    "DataImportRun",
+    "Franchise",
+    "Competition",
+    "Season",
+    "Delivery",
+    "FieldingPerformance",
+    "SquadMembership",
+    "PlayerRoleHistory",
 ]
 

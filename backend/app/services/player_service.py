@@ -2,7 +2,7 @@
 SuperScout Backend — Player Service Layer
 """
 from typing import Optional, Tuple, List
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, asc, desc
 from sqlalchemy.orm import Session
 
 from app.models.player import Player
@@ -24,6 +24,8 @@ class PlayerService:
         nationality: Optional[str] = None,
         is_wicketkeeper: Optional[bool] = None,
         is_active: Optional[bool] = None,
+        sort_by: str = "name",
+        sort_dir: str = "asc",
     ) -> Tuple[List[Player], int]:
         """
         Fetch paginated list of players with optional search & filtering.
@@ -60,8 +62,14 @@ class PlayerService:
         total = db.scalar(count_stmt) or 0
 
         # Apply pagination & sorting
+        sort_col = {
+            "name": Player.name,
+            "role": Player.role,
+            "created_at": Player.created_at,
+        }.get(sort_by, Player.name)
+        order_expr = desc(sort_col) if sort_dir.lower() == "desc" else asc(sort_col)
         offset = (page - 1) * page_size
-        stmt = stmt.order_by(Player.name.asc()).offset(offset).limit(page_size)
+        stmt = stmt.order_by(order_expr).offset(offset).limit(page_size)
 
         items = list(db.scalars(stmt).all())
         return items, total
