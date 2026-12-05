@@ -23,10 +23,22 @@ const API_BASE_URL =
 
 interface FetchOptions extends RequestInit {
   timeoutMs?: number;
+  retries?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const COLD_START_RETRY_DELAY_MS = 1_500;
+const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
  * Fetch a JSON response from the API.
+ *
+ * Uses a 30s default timeout to accommodate Render free-tier cold starts and
+ * performs a single retry for idempotent GET requests on transient gateway/network failures.
  *
  * @throws {ApiError} if the request fails or the server returns a non-2xx status.
  */
@@ -34,49 +46,96 @@ async function apiFetch<T>(
   path: string,
   options: FetchOptions = {}
 ): Promise<T> {
-  const { timeoutMs = 5000, ...fetchOptions } = options;
+  const method = (options.method ?? "GET").toUpperCase();
+  const isIdempotentGet = method === "GET" || method === "HEAD";
+  const {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    retries = isIdempotentGet ? 1 : 0,
+    ...fetchOptions
+  } = options;
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let lastError: ApiError | null = null;
 
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...fetchOptions,
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...fetchOptions.headers,
-      },
-    });
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    if (!response.ok) {
-      let errorDetail = `HTTP ${response.status}: ${response.statusText}`;
-      try {
-        const errorBody = await response.json();
-        errorDetail = errorBody.detail ?? errorDetail;
-      } catch {
-        // Response body wasn't valid JSON — use the status text
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        ...fetchOptions,
+        method,
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...fetchOptions.headers,
+        },
+      });
+
+      if (!response.ok) {
+        let errorDetail = `HTTP ${response.status}: ${response.statusText}`;
+        try {
+          const errorBody = await response.json();
+          errorDetail = errorBody.detail ?? errorDetail;
+        } catch {
+          // Response body wasn't valid JSON — use the status text
+        }
+
+        const apiErr: ApiError = {
+          detail: errorDetail,
+          status_code: response.status,
+        };
+
+        if (
+          attempt < retries &&
+          TRANSIENT_GATEWAY_STATUSES.has(response.status)
+        ) {
+          lastError = apiErr;
+          await waitMs(COLD_START_RETRY_DELAY_MS);
+          continue;
+        }
+
+        throw apiErr;
       }
-      throw { detail: errorDetail, status_code: response.status } as ApiError;
-    }
 
-    return response.json() as Promise<T>;
-  } catch (err) {
-    if ((err as Error).name === "AbortError") {
-      throw {
-        detail: "Request timed out. The API may be unavailable.",
-      } as ApiError;
+      if (response.status === 204) {
+        return undefined as T;
+      }
+
+      return (await response.json()) as T;
+    } catch (err) {
+      let wrapped: ApiError;
+      if ((err as Error).name === "AbortError") {
+        wrapped = {
+          detail: "Request timed out. The API server may be waking up or unavailable.",
+        };
+      } else if ((err as ApiError).detail) {
+        // Structured HTTP error (4xx/500) — do not retry real application errors unless gateway 502/503/504
+        const apiErr = err as ApiError;
+        if (
+          apiErr.status_code &&
+          !TRANSIENT_GATEWAY_STATUSES.has(apiErr.status_code)
+        ) {
+          throw apiErr;
+        }
+        wrapped = apiErr;
+      } else {
+        wrapped = {
+          detail: "Unable to connect to the SuperScout API.",
+        };
+      }
+
+      lastError = wrapped;
+      if (attempt < retries) {
+        await waitMs(COLD_START_RETRY_DELAY_MS);
+        continue;
+      }
+      throw wrapped;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    // Re-throw structured ApiErrors; wrap unexpected errors
-    if ((err as ApiError).detail) {
-      throw err;
-    }
-    throw {
-      detail: "Unable to connect to the SuperScout API.",
-    } as ApiError;
-  } finally {
-    clearTimeout(timeoutId);
   }
+
+  throw lastError ?? ({ detail: "Unable to connect to the SuperScout API." } as ApiError);
 }
 
 // ── Health API ────────────────────────────────────────────────────────────────

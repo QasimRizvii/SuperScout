@@ -3,12 +3,18 @@ SuperScout Backend — Squad Role Gap & Recruitment Analyzer
 
 Identifies squad deficiencies, assigns recruitment priorities, and searches database for target recruits.
 """
-from typing import Dict, List, Set
-from sqlalchemy import select
+from typing import Dict, List, Optional, Set, Tuple
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.enums import PlayerRole
+from app.models.auction import AuctionTransaction
+from app.models.batting import BattingPerformance
+from app.models.bowling import BowlingPerformance
+from app.models.enums import AuctionStatus, PlayerRole
+from app.models.match import Match
 from app.models.player import Player
+from app.models.team import Team
+from app.services.analytics.player import PlayerAnalyticsService
 from app.services.analytics.schemas import PlayerAnalyticsOverviewResponse
 from app.services.squad.balance_analyzer import SquadBalanceAnalyzer
 from app.services.squad.role_classifier import RoleClassifier
@@ -46,7 +52,12 @@ class RoleGapAnalyzer:
             reason = "Squad has 0 specialist keepers!" if dist.wicketkeepers_count == 0 else "Only 1 keeper in squad; backup required."
             target_profile = "Wicketkeeper-Batter with high intelligence score and reliable glovework."
 
-            candidates = cls._find_candidates(db, squad_ids, roles=[PlayerRole.WICKETKEEPER, PlayerRole.WICKETKEEPER_BATTER])
+            candidates = cls._find_candidates(
+                db,
+                squad_ids,
+                roles=[PlayerRole.WICKETKEEPER, PlayerRole.WICKETKEEPER_BATTER],
+                include_wicketkeepers=True,
+            )
             gaps.append(
                 RoleGapRecommendation(
                     gap_title="Wicketkeeping Coverage & Depth",
@@ -109,31 +120,104 @@ class RoleGapAnalyzer:
         return gaps
 
     @staticmethod
+    def _resolve_latest_team_name(db: Session, player_id: int) -> Optional[str]:
+        """Resolve a player's most recent recorded team from performances or auction transactions."""
+        bat_row = db.execute(
+            select(Team.name, Match.match_date)
+            .join(BattingPerformance, BattingPerformance.team_id == Team.id)
+            .join(Match, BattingPerformance.match_id == Match.id)
+            .where(BattingPerformance.player_id == player_id)
+            .order_by(desc(Match.match_date), desc(BattingPerformance.id))
+            .limit(1)
+        ).first()
+
+        bowl_row = db.execute(
+            select(Team.name, Match.match_date)
+            .join(BowlingPerformance, BowlingPerformance.team_id == Team.id)
+            .join(Match, BowlingPerformance.match_id == Match.id)
+            .where(BowlingPerformance.player_id == player_id)
+            .order_by(desc(Match.match_date), desc(BowlingPerformance.id))
+            .limit(1)
+        ).first()
+
+        latest_perf: Optional[Tuple[str, object]] = None
+        if bat_row and bowl_row:
+            latest_perf = bat_row if bat_row[1] >= bowl_row[1] else bowl_row
+        elif bat_row:
+            latest_perf = bat_row
+        elif bowl_row:
+            latest_perf = bowl_row
+
+        if latest_perf:
+            return str(latest_perf[0])
+
+        tx_team = db.scalar(
+            select(Team.name)
+            .join(AuctionTransaction, AuctionTransaction.team_id == Team.id)
+            .where(
+                AuctionTransaction.player_id == player_id,
+                AuctionTransaction.team_id.is_not(None),
+                AuctionTransaction.status.in_([AuctionStatus.SOLD, AuctionStatus.RETAINED]),
+            )
+            .order_by(desc(AuctionTransaction.created_at), desc(AuctionTransaction.id))
+            .limit(1)
+        )
+        return str(tx_team) if tx_team else None
+
+    @classmethod
     def _find_candidates(
+        cls,
         db: Session,
         squad_ids: Set[int],
         roles: List[PlayerRole],
         limit: int = 3,
+        include_wicketkeepers: bool = False,
     ) -> List[RecruitCandidate]:
-        """Find candidate players outside current squad matching target roles."""
-        stmt = (
-            select(Player)
-            .where(Player.id.not_in(squad_ids))
-            .where(Player.role.in_(roles))
-            .limit(limit * 2)
-        )
-        candidates = list(db.scalars(stmt).all())
-        results: List[RecruitCandidate] = []
+        """Find active candidate players outside current squad using real analytics and team attribution."""
+        role_filter = Player.role.in_(roles)
+        if include_wicketkeepers:
+            role_filter = or_(role_filter, Player.is_wicketkeeper.is_(True))
 
-        for p in candidates[:limit]:
-            results.append(
+        stmt = select(Player).where(Player.is_active.is_(True), role_filter)
+        if squad_ids:
+            stmt = stmt.where(Player.id.not_in(squad_ids))
+
+        candidates = list(db.scalars(stmt).all())
+        if not candidates:
+            return []
+
+        analytics_svc = PlayerAnalyticsService(db)
+        scored_results: List[RecruitCandidate] = []
+
+        for p in candidates:
+            overview = analytics_svc.compute_overview(p.id)
+            intel = overview.intelligence_score
+            sample_size = intel.sample_size if intel else 0
+            real_score = round(intel.overall_score, 1) if (intel and sample_size > 0) else 0.0
+            team_name = cls._resolve_latest_team_name(db, p.id)
+
+            role_label = p.role.value.upper() if hasattr(p.role, "value") else str(p.role).upper()
+            if sample_size > 0:
+                fit_reason = (
+                    f"Matches {role_label} requirement (Intelligence Score {real_score:.1f}/100 "
+                    f"across {sample_size} innings)."
+                )
+            else:
+                fit_reason = (
+                    f"Matches {role_label} role profile; insufficient historical match statistics "
+                    "(0 recorded innings)."
+                )
+
+            scored_results.append(
                 RecruitCandidate(
                     player_id=p.id,
                     player_name=p.name,
                     role=p.role,
-                    current_team_name=p.nationality or "Available Pool",
-                    intelligence_score=65.0,  # Benchmark score
-                    fit_reason=f"Matches role requirements for {p.role.value.upper()}.",
+                    current_team_name=team_name,
+                    intelligence_score=real_score,
+                    fit_reason=fit_reason,
                 )
             )
-        return results
+
+        scored_results.sort(key=lambda c: (c.intelligence_score, c.player_name), reverse=True)
+        return scored_results[:limit]

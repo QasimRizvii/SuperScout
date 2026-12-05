@@ -19,9 +19,12 @@ settings = get_settings()
 # ── Engine ─────────────────────────────────────────────────────────────────────
 # pool_pre_ping=True ensures stale connections are detected and recycled
 # automatically, which prevents "server closed the connection" errors.
+# connect_timeout=5 prevents health checks and requests from hanging when DB is unreachable.
 engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,
+    pool_recycle=300,
+    connect_args={"connect_timeout": 5},
     echo=settings.DEBUG,  # Log SQL statements only in debug mode
 )
 
