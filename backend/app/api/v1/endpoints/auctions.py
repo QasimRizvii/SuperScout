@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
+from app.services.auth.rate_limiter import rate_limit
 from app.models.enums import AuctionType
 from app.schemas.auction import AuctionResponse
 from app.schemas.common import PaginatedResponse
@@ -191,7 +194,15 @@ def get_comparable_players(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 
-@router.post("/{auction_id}/scenarios", response_model=AuctionScenarioResponse, summary="Simulate auction scenario")
+@router.post(
+    "/{auction_id}/scenarios",
+    response_model=AuctionScenarioResponse,
+    summary="Simulate auction scenario",
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("scenarios_auction", max_requests=30, window_seconds=60)),
+    ],
+)
 def simulate_auction_scenario(
     auction_id: int,
     body: AuctionScenarioRequest,

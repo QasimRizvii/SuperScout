@@ -2,15 +2,23 @@
 SuperScout Backend — Scouting & Decision-Support REST API Endpoints
 """
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.security import get_client_ip
 from app.db.session import get_db
+from app.models.auth import User
+from app.models.scouting import ScoutingNote, ScoutingWatchlist
 from app.models.enums import (
+    UserRole,
     WatchlistPriority,
     WatchlistStatus,
     ScoutingNoteCategory,
 )
+from app.services.auth.audit_service import AuditService
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
+from app.services.auth.rate_limiter import rate_limit
 from app.services.scouting import (
     PlayerNotFoundError,
     WatchlistNotFoundError,
@@ -108,7 +116,14 @@ def discover_players(
 
 # ── 3. Candidate Ranking Engine ────────────────────────────────────────────────
 
-@router.post("/rank", response_model=CandidateRankingResponse)
+@router.post(
+    "/rank",
+    response_model=CandidateRankingResponse,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("scouting_rank", max_requests=60, window_seconds=60)),
+    ],
+)
 def rank_candidates(
     weights: Optional[RankingWeightsSchema] = None,
     team_id: Optional[int] = Query(None),
@@ -160,7 +175,14 @@ def get_scouting_recommendations_get(
     return svc.get_recommendations(team_id=team_id, budget=budget, slots_needed=slots_needed)
 
 
-@router.post("/recommendations", response_model=ScoutingRecommendationResponse)
+@router.post(
+    "/recommendations",
+    response_model=ScoutingRecommendationResponse,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("scouting_recommendations", max_requests=60, window_seconds=60)),
+    ],
+)
 def get_scouting_recommendations_post(
     team_id: Optional[int] = Query(None),
     budget: float = Query(1000.0, ge=0.0),
@@ -227,12 +249,30 @@ def get_watchlist(
 @router.post("/watchlist", response_model=WatchlistResponse, status_code=status.HTTP_201_CREATED)
 def add_to_watchlist(
     req: WatchlistCreateRequest,
+    request: Request,
+    current_user: User = Depends(require_permission(Permission.SCOUTING_WRITE)),
     db: Session = Depends(get_db),
 ):
-    """Add a player to persistent scouting watchlist."""
+    """Add a player to persistent personal scouting watchlist."""
     svc = ScoutingService(db)
     try:
-        return svc.add_to_watchlist(req)
+        res = svc.add_to_watchlist(req)
+        wl = db.get(ScoutingWatchlist, res.id)
+        if wl is not None:
+            wl.created_by_user_id = current_user.id
+        AuditService.record(
+            db,
+            action="scouting.watchlist.create",
+            outcome="success",
+            actor_user=current_user,
+            target_type="ScoutingWatchlist",
+            target_id=res.id,
+            status_code=201,
+            ip_address=get_client_ip(request),
+            details={"player_id": req.player_id},
+        )
+        db.commit()
+        return res
     except PlayerNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -244,12 +284,34 @@ def add_to_watchlist(
 def update_watchlist(
     id: int,
     req: WatchlistUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_permission(Permission.SCOUTING_WRITE)),
     db: Session = Depends(get_db),
 ):
-    """Update priority, status, notes, or tags for a watchlist entry."""
+    """Update priority, status, notes, or tags for an owned watchlist entry."""
+    existing = db.get(ScoutingWatchlist, id)
+    if existing and existing.created_by_user_id is not None:
+        is_admin = current_user.role == UserRole.ADMIN or str(current_user.role) == UserRole.ADMIN.value
+        if existing.created_by_user_id != current_user.id and not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot modify another user's personal watchlist entry.",
+            )
     svc = ScoutingService(db)
     try:
-        return svc.update_watchlist(id, req)
+        res = svc.update_watchlist(id, req)
+        AuditService.record(
+            db,
+            action="scouting.watchlist.update",
+            outcome="success",
+            actor_user=current_user,
+            target_type="ScoutingWatchlist",
+            target_id=id,
+            status_code=200,
+            ip_address=get_client_ip(request),
+        )
+        db.commit()
+        return res
     except WatchlistNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -260,12 +322,33 @@ def update_watchlist(
 @router.delete("/watchlist/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_watchlist(
     id: int,
+    request: Request,
+    current_user: User = Depends(require_permission(Permission.SCOUTING_WRITE)),
     db: Session = Depends(get_db),
 ):
-    """Delete a player from persistent scouting watchlist."""
+    """Delete a player from owned persistent scouting watchlist."""
+    existing = db.get(ScoutingWatchlist, id)
+    if existing and existing.created_by_user_id is not None:
+        is_admin = current_user.role == UserRole.ADMIN or str(current_user.role) == UserRole.ADMIN.value
+        if existing.created_by_user_id != current_user.id and not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot delete another user's personal watchlist entry.",
+            )
     svc = ScoutingService(db)
     try:
         svc.delete_watchlist(id)
+        AuditService.record(
+            db,
+            action="scouting.watchlist.delete",
+            outcome="success",
+            actor_user=current_user,
+            target_type="ScoutingWatchlist",
+            target_id=id,
+            status_code=204,
+            ip_address=get_client_ip(request),
+        )
+        db.commit()
         return None
     except WatchlistNotFoundError:
         raise HTTPException(
@@ -308,12 +391,31 @@ def get_scouting_notes_by_player(
 @router.post("/notes", response_model=ScoutingNoteResponse, status_code=status.HTTP_201_CREATED)
 def add_scouting_note(
     req: ScoutingNoteCreateRequest,
+    request: Request,
+    current_user: User = Depends(require_permission(Permission.SCOUTING_WRITE)),
     db: Session = Depends(get_db),
 ):
-    """Add a structured observation/note for a player."""
+    """Add a structured observation/note for a player (bound to authenticated author)."""
     svc = ScoutingService(db)
     try:
-        return svc.add_note(req)
+        req.author = current_user.full_name
+        res = svc.add_note(req)
+        note_obj = db.get(ScoutingNote, res.id)
+        if note_obj is not None:
+            note_obj.created_by_user_id = current_user.id
+        AuditService.record(
+            db,
+            action="scouting.note.create",
+            outcome="success",
+            actor_user=current_user,
+            target_type="ScoutingNote",
+            target_id=res.id,
+            status_code=201,
+            ip_address=get_client_ip(request),
+            details={"player_id": req.player_id},
+        )
+        db.commit()
+        return res
     except PlayerNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

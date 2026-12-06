@@ -1,6 +1,11 @@
 /**
- * SuperScout Frontend — Phase 1 Data Centre API Client
+ * SuperScout Frontend — Phase 1 Data Centre API Client (with Phase 2 Auth Support)
  */
+import {
+  getAccessToken,
+  notifyUnauthorized,
+  refreshAccessToken,
+} from "@/lib/authSession";
 import type {
   DataCentreOverview,
   DataImportRunItem,
@@ -19,7 +24,8 @@ const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 
 async function dcFetch<T>(
   path: string,
-  options: RequestInit & { timeoutMs?: number } = {}
+  options: RequestInit & { timeoutMs?: number } = {},
+  allowAuthRetry = true
 ): Promise<T> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, headers = {}, ...rest } = options;
   const method = (rest.method ?? "GET").toUpperCase();
@@ -28,17 +34,28 @@ async function dcFetch<T>(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const token = getAccessToken();
 
     try {
       const response = await fetch(`${API_BASE_URL}${path}`, {
         ...rest,
+        credentials: "include",
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...headers,
         },
       });
       clearTimeout(timer);
+
+      if (response.status === 401 && allowAuthRetry) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+          return dcFetch<T>(path, options, false);
+        }
+        notifyUnauthorized();
+      }
 
       if (!response.ok) {
         if (attempt < maxAttempts && TRANSIENT_STATUSES.has(response.status)) {

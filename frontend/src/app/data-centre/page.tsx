@@ -24,6 +24,7 @@ import {
 import { Header } from "@/components/dashboard/Header";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import { useAuth } from "@/context/AuthContext";
 import {
   getDataCentreOverview,
   getDataSources,
@@ -85,6 +86,8 @@ function gradeBadgeClasses(grade: string): string {
 }
 
 export default function DataCentrePage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [overview, setOverview] = useState<DataCentreOverview | null>(null);
   const [sources, setSources] = useState<DataSourceItem[]>([]);
   const [coverage, setCoverage] = useState<SeasonCoverageItem[]>([]);
@@ -252,19 +255,21 @@ export default function DataCentrePage() {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh Audit
             </button>
-            <button
-              type="button"
-              onClick={() => setShowAdminPanel((v) => !v)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium transition"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              {showAdminPanel ? "Hide Admin Controls" : "Admin Import Controls"}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowAdminPanel((v) => !v)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium transition"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                {showAdminPanel ? "Hide Admin Controls" : "Admin Import Controls"}
+              </button>
+            )}
           </div>
         </div>
 
         {/* Admin Ingestion Panel */}
-        {showAdminPanel && (
+        {isAdmin && showAdminPanel && (
           <Card className="border-amber-500/25 bg-amber-950/10">
             <CardHeader className="px-6 py-4 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -279,7 +284,7 @@ export default function DataCentrePage() {
                   </p>
                 </div>
               </div>
-              <Badge variant="beta">Admin Boundary (RBAC in Phase 2)</Badge>
+              <Badge variant="beta">Administrator Role Enforced</Badge>
             </CardHeader>
             <CardBody className="p-6">
               <form

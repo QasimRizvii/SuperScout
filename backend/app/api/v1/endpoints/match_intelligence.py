@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
+from app.services.auth.rate_limiter import rate_limit
 from app.decision_engine.service import MatchDecisionEngineService
 from app.decision_engine.exceptions import (
     InvalidMatchContextError,
@@ -37,6 +40,10 @@ router = APIRouter(prefix="/match-intelligence", tags=["Match Intelligence & Tac
     "/context",
     response_model=MatchContextSummary,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("match_intelligence_compute", max_requests=60, window_seconds=60)),
+    ],
     summary="Analyze live match situational context",
     description="Calculates current run rate, required run rate, balls remaining, match phase, and pressure index from live match payload.",
 )
@@ -82,6 +89,10 @@ def evaluate_matchup(
     "/tactics/bowling",
     response_model=BowlingTacticsResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("match_intelligence_compute", max_requests=60, window_seconds=60)),
+    ],
     summary="Evaluate Bowling Tactical Options",
     description="Evaluates eligible bowlers enforcing format over quotas (24 balls in T20, 60 balls in ODI) and non-consecutive over rules.",
 )
@@ -103,6 +114,10 @@ def evaluate_bowling_tactics(
     "/tactics/batting",
     response_model=BattingTacticsResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("match_intelligence_compute", max_requests=60, window_seconds=60)),
+    ],
     summary="Evaluate Batting Order & Entry Strategy",
     description="Recommends optimal batting role (Anchor, Accelerator, Finisher) and entry strategy based on match situation.",
 )
@@ -124,6 +139,10 @@ def evaluate_batting_tactics(
     "/recommendations",
     response_model=UnifiedTacticsResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("match_intelligence_compute", max_requests=60, window_seconds=60)),
+    ],
     summary="Generate Unified Tactical Decision Support Package",
     description="Aggregates match context, matchups, bowling strategy, batting strategy, data trust audit, and Plan B contingencies.",
 )

@@ -80,3 +80,10 @@ class ScoutingNoteCategory(str, Enum):
     AUCTION = "AUCTION"
     GENERAL = "GENERAL"
 
+
+class UserRole(str, Enum):
+    ADMIN = "admin"
+    SCOUT = "scout"
+    ANALYST = "analyst"
+    READ_ONLY = "read_only"
+

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 
-import { Sidebar } from "@/components/dashboard/Sidebar";
+import { AuthProvider } from "@/context/AuthContext";
+import { AppShell } from "@/components/auth/AppShell";
 import "./globals.css";
 
 // ── Font ────────────────────────────────────────────────────────────────────
@@ -43,13 +44,9 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable}>
       <body className="flex h-screen overflow-hidden bg-[#050d1a]">
-        {/* Sidebar navigation */}
-        <Sidebar />
-
-        {/* Main content area */}
-        <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-          {children}
-        </main>
+        <AuthProvider>
+          <AppShell>{children}</AppShell>
+        </AuthProvider>
       </body>
     </html>
   );

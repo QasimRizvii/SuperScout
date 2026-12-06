@@ -5,9 +5,10 @@ All settings are loaded from environment variables.
 Never hardcode secrets here.
 """
 from functools import lru_cache
-from typing import List
+import secrets
+from typing import List, Optional
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
     # ── Application ────────────────────────────────────────────────────────────
     APP_NAME: str = "SuperScout API"
     APP_VERSION: str = "1.0.0"
+    ENVIRONMENT: str = "development"  # development | test | production
     DEBUG: bool = False
 
     # ── Server ─────────────────────────────────────────────────────────────────
@@ -52,6 +54,55 @@ class Settings(BaseSettings):
     def allowed_origins_list(self) -> List[str]:
         """Parse the comma-separated ALLOWED_ORIGINS string into a list."""
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
+
+    # ── Security & Authentication ──────────────────────────────────────────────
+    SECRET_KEY: str = ""
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    COOKIE_NAME_REFRESH: str = "superscout_refresh"
+    COOKIE_NAME_CSRF: str = "superscout_csrf"
+    COOKIE_SECURE: Optional[bool] = None
+    COOKIE_SAMESITE: Optional[str] = None
+    TRUSTED_PROXY_COUNT: int = 1
+    RATE_LIMIT_ENABLED: bool = True
+    ENABLE_API_DOCS: Optional[bool] = None
+    LOGIN_MAX_FAILED_ATTEMPTS: int = 5
+    LOGIN_LOCKOUT_MINUTES: int = 15
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "production"
+
+    @property
+    def resolved_cookie_secure(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.is_production
+
+    @property
+    def resolved_cookie_samesite(self) -> str:
+        if self.COOKIE_SAMESITE is not None:
+            return self.COOKIE_SAMESITE.lower()
+        return "none" if self.resolved_cookie_secure else "lax"
+
+    @property
+    def resolved_enable_docs(self) -> bool:
+        if self.ENABLE_API_DOCS is not None:
+            return self.ENABLE_API_DOCS
+        return self.DEBUG or not self.is_production
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        if self.is_production:
+            if not self.SECRET_KEY or len(self.SECRET_KEY.strip()) < 32:
+                raise ValueError("SECRET_KEY must be set to at least 32 characters in production.")
+            if "*" in self.allowed_origins_list:
+                raise ValueError("Wildcard '*' in ALLOWED_ORIGINS is prohibited in production.")
+        else:
+            if not self.SECRET_KEY:
+                # Ephemeral CSPRNG runtime key when running local dev/tests without SECRET_KEY
+                self.SECRET_KEY = secrets.token_urlsafe(48)
+        return self
 
     # ── Database ───────────────────────────────────────────────────────────────
     DATABASE_URL: str = "postgresql://superscout:password@localhost:5432/superscout_db"

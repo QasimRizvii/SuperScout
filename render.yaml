@@ -18,6 +18,12 @@ services:
         sync: false # Set in Render Dashboard from Neon PostgreSQL connection string
       - key: ALLOWED_ORIGINS
         sync: false # Set to your Vercel frontend URL, e.g. https://superscout.vercel.app
+      - key: ENVIRONMENT
+        value: "production"
+      - key: SECRET_KEY
+        sync: false # REQUIRED in production: 32+ random chars
+      - key: ENABLE_API_DOCS
+        value: "false"
       - key: DEBUG
         value: "false"
       - key: LOG_LEVEL

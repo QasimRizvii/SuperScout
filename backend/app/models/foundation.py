@@ -69,6 +69,9 @@ class DataImportRun(Base):
     errors_summary: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     warnings_summary: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     triggered_by: Mapped[str] = mapped_column(String(100), default="cli", nullable=False)
+    triggered_by_user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

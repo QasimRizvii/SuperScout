@@ -22,12 +22,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
+from app.core.security import create_access_token, hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
+from app.models.auth import User
 from app.models.batting import BattingPerformance
 from app.models.bowling import BowlingPerformance
-from app.models.enums import MatchType, PlayerRole
+from app.models.enums import MatchType, PlayerRole, UserRole
 from app.models.foundation import (
     Competition,
     DataImportRun,
@@ -75,7 +77,7 @@ def phase1_db():
 
 @pytest.fixture()
 def phase1_client(phase1_db: Session):
-    """FastAPI TestClient backed by the isolated Phase 1 database."""
+    """FastAPI TestClient backed by the isolated Phase 1 database with authenticated Admin JWT."""
     app = create_app()
 
     def _override_get_db():
@@ -85,7 +87,28 @@ def phase1_client(phase1_db: Session):
             pass
 
     app.dependency_overrides[get_db] = _override_get_db
-    with TestClient(app, raise_server_exceptions=False) as tc:
+    admin_user = User(
+        full_name="Phase1 Test Admin",
+        email="phase1.admin@superscout.local",
+        password_hash=hash_password("Phase1Admin!2026"),
+        role=UserRole.ADMIN,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    phase1_db.add(admin_user)
+    phase1_db.commit()
+    phase1_db.refresh(admin_user)
+    token = create_access_token(
+        user_id=admin_user.id,
+        role=UserRole.ADMIN.value,
+        token_version=admin_user.token_version,
+    )
+    with TestClient(
+        app,
+        raise_server_exceptions=False,
+        headers={"Authorization": f"Bearer {token}"},
+    ) as tc:
         yield tc
 
 
@@ -405,12 +428,19 @@ def test_historical_and_data_centre_apis(phase1_client: TestClient, phase1_db: S
     assert val_resp.status_code == 200
     assert val_resp.json()["integrity_issues_count"] == 0
 
-    # Admin gate rejection when unconfirmed
+    # Admin gate rejection when unconfirmed (now 400 after RBAC passes) and 401/403 when unauthenticated
     gate_resp = phase1_client.post(
         "/api/v1/data-centre/imports/cricsheet",
         json={"confirm_admin_action": False, "dry_run": True},
     )
-    assert gate_resp.status_code == 403
+    assert gate_resp.status_code == 400
+
+    unauth_resp = phase1_client.post(
+        "/api/v1/data-centre/imports/cricsheet",
+        json={"confirm_admin_action": True, "dry_run": True},
+        headers={"Authorization": ""},
+    )
+    assert unauth_resp.status_code == 401
 
     # DuplicateDetector on match dates works properly
     dups = DuplicateDetector(phase1_db).find_duplicate_matches()

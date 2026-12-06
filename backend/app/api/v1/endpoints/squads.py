@@ -9,6 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
+from app.services.auth.rate_limiter import rate_limit
 from app.services.squad import (
     SquadIntelligenceService,
     SquadNotFoundError,
@@ -139,6 +142,10 @@ def get_squad_role_gaps(
 @router.post(
     "/{team_id}/scenarios",
     response_model=ScenarioAnalysisResponse,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("scenarios_squad", max_requests=30, window_seconds=60)),
+    ],
     summary="Simulate unavailable players scenario",
 )
 def simulate_squad_scenario(

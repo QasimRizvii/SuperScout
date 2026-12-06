@@ -4,6 +4,11 @@
  * Centralised fetch wrapper that all frontend modules use to communicate
  * with the FastAPI backend.
  */
+import {
+  getAccessToken,
+  notifyUnauthorized,
+  refreshAccessToken,
+} from "@/lib/authSession";
 import type {
   ApiError,
   HealthResponse,
@@ -44,7 +49,8 @@ function waitMs(ms: number): Promise<void> {
  */
 async function apiFetch<T>(
   path: string,
-  options: FetchOptions = {}
+  options: FetchOptions = {},
+  allowAuthRetry: boolean = true
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const isIdempotentGet = method === "GET" || method === "HEAD";
@@ -59,17 +65,29 @@ async function apiFetch<T>(
   for (let attempt = 0; attempt <= retries; attempt++) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const token = getAccessToken();
 
     try {
       const response = await fetch(`${API_BASE_URL}${path}`, {
         ...fetchOptions,
+        credentials: "include",
         method,
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...fetchOptions.headers,
         },
       });
+
+      if (response.status === 401 && allowAuthRetry) {
+        clearTimeout(timeoutId);
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+          return apiFetch<T>(path, options, false);
+        }
+        notifyUnauthorized();
+      }
 
       if (!response.ok) {
         let errorDetail = `HTTP ${response.status}: ${response.statusText}`;

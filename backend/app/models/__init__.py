@@ -12,6 +12,7 @@ from app.models.enums import (
     WatchlistStatus,
     WatchlistPriority,
     ScoutingNoteCategory,
+    UserRole,
 )
 from app.models.player import Player
 from app.models.team import Team
@@ -24,6 +25,7 @@ from app.models.matchup import PlayerMatchup
 from app.models.auction import Auction, AuctionTransaction
 from app.models.scouting import ScoutingWatchlist, ScoutingNote
 from app.models.provenance import DataProvenanceLog
+from app.models.auth import User, UserSession, AuditLog, RateLimitBucket
 from app.models.foundation import (
     DataSource,
     DataImportRun,
@@ -45,6 +47,7 @@ __all__ = [
     "WatchlistStatus",
     "WatchlistPriority",
     "ScoutingNoteCategory",
+    "UserRole",
     "Player",
     "Team",
     "Venue",
@@ -67,5 +70,9 @@ __all__ = [
     "FieldingPerformance",
     "SquadMembership",
     "PlayerRoleHistory",
+    "User",
+    "UserSession",
+    "AuditLog",
+    "RateLimitBucket",
 ]
 

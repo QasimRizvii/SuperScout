@@ -15,18 +15,23 @@ import {
   Cpu,
   Database,
   LayoutDashboard,
+  LogOut,
+  Shield,
   Swords,
   Target,
   Trophy,
+  UserCheck,
   Users,
   Zap,
 } from "lucide-react";
+
+import { useAuth } from "@/context/AuthContext";
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  isActive?: boolean;
+  requiredPermission?: string;
 }
 
 const navItems: NavItem[] = [
@@ -38,11 +43,17 @@ const navItems: NavItem[] = [
   { label: "Playing XI", href: "/playing-xi", icon: Cpu },
   { label: "Matchups", href: "/matchups", icon: Swords },
   { label: "Super Over", href: "/super-over", icon: Zap },
-  { label: "Data Centre", href: "/data-centre", icon: Database },
+  { label: "Data Centre", href: "/data-centre", icon: Database, requiredPermission: "data_centre:read" },
+  { label: "Admin & Audit", href: "/admin/users", icon: Shield, requiredPermission: "users:manage" },
 ];
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
+  const { user, logout, hasPermission } = useAuth();
+
+  const visibleItems = navItems.filter(
+    (item) => !item.requiredPermission || hasPermission(item.requiredPermission)
+  );
 
   return (
     <aside
@@ -72,7 +83,7 @@ export const Sidebar: React.FC = () => {
           Intelligence Modules
         </p>
         <ul className="space-y-0.5" role="list">
-          {navItems.map((item) => {
+          {visibleItems.map((item) => {
             const isActive =
               item.href === "/"
                 ? pathname === "/"
@@ -109,7 +120,27 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* ── Footer ────────────────────────────────────────────────────────── */}
-      <div className="px-6 py-4 border-t border-white/[0.06]">
+      <div className="px-4 py-4 border-t border-white/[0.06] space-y-2.5">
+        {user && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2">
+            <Link href="/profile" className="min-w-0 flex items-center gap-2 group">
+              <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-white truncate">{user.full_name}</p>
+                <p className="text-[10px] font-mono text-slate-400 uppercase">{user.role}</p>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              title="Sign out"
+              aria-label="Sign out"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         <p className="text-[11px] text-slate-600 leading-tight">
           Phase 1 — Foundation
         </p>

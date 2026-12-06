@@ -7,6 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
+from app.services.auth.rate_limiter import rate_limit
 from app.services.executive.executive_service import ExecutiveIntelligenceService
 from app.services.executive.exceptions import ExecutiveResourceNotFoundException, InvalidScenarioException
 from app.services.executive.schemas import (
@@ -108,7 +111,14 @@ def get_data_confidence_overview(
     return service.get_data_confidence(team_id=team_id)
 
 
-@router.post("/scenarios", response_model=ExecutiveScenarioResponse)
+@router.post(
+    "/scenarios",
+    response_model=ExecutiveScenarioResponse,
+    dependencies=[
+        Depends(require_permission(Permission.SCENARIOS_RUN)),
+        Depends(rate_limit("scenarios_executive", max_requests=30, window_seconds=60)),
+    ],
+)
 def run_executive_scenario(
     request: ExecutiveScenarioRequest,
     db: Session = Depends(get_db)

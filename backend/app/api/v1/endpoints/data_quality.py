@@ -3,10 +3,15 @@ Data Quality, Trust & Provenance API Endpoints.
 """
 
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.security import get_client_ip
 from app.db.session import get_db
+from app.models.auth import User
+from app.services.auth.audit_service import AuditService
+from app.services.auth.dependencies import require_permission
+from app.services.auth.permissions import Permission
 from app.services.data_quality.data_quality_service import DataQualityService
 from app.services.data_quality.schemas import (
     DataQualityReportResponse,
@@ -67,12 +72,30 @@ def get_statistical_anomalies(db: Session = Depends(get_db)):
 
 
 @router.post("/provenance", response_model=ProvenanceRecordResponse, status_code=status.HTTP_201_CREATED)
-def log_data_provenance(record: ProvenanceRecordCreate, db: Session = Depends(get_db)):
+def log_data_provenance(
+    record: ProvenanceRecordCreate,
+    request: Request,
+    admin_user: User = Depends(require_permission(Permission.PROVENANCE_WRITE)),
+    db: Session = Depends(get_db),
+):
     """
-    Logs a new data provenance audit entry for data lineage and ingestion tracking.
+    Logs a new data provenance audit entry (Administrator only).
     """
     service = DataQualityService(db)
-    return service.log_provenance(record)
+    res = service.log_provenance(record)
+    AuditService.record(
+        db,
+        action="data_quality.provenance.log",
+        outcome="success",
+        actor_user=admin_user,
+        target_type="DataProvenanceLog",
+        target_id=res.id,
+        status_code=201,
+        ip_address=get_client_ip(request),
+        details={"batch_id": res.batch_id, "source_name": res.source_name},
+        commit=True,
+    )
+    return res
 
 
 @router.get("/provenance", response_model=List[ProvenanceRecordResponse])
