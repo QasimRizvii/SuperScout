@@ -8,11 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.security import get_client_ip
+from app.core.security import get_client_ip, hash_password, normalize_email
 from app.db.session import get_db
 from app.models.auth import AuditLog, User, UserSession
 from app.models.enums import UserRole
 from app.schemas.auth import (
+    AdminCreateUserRequest,
     AdminRoleUpdateRequest,
     AdminStatusUpdateRequest,
     AuditLogItem,
@@ -73,6 +74,55 @@ def list_users(
         page_size=page_size,
         total_pages=math.ceil(total / page_size) if total > 0 else 0,
     )
+
+
+@router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def create_user_by_admin(
+    payload: AdminCreateUserRequest,
+    request: Request,
+    admin_user: User = Depends(require_roles(UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """Create a new user account with any role (Administrator only)."""
+    if payload.password != payload.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password and confirmation password do not match.",
+        )
+
+    email = normalize_email(payload.email)
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    new_user = User(
+        full_name=payload.full_name,
+        email=email,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=payload.is_active,
+        is_verified=True,
+        token_version=1,
+    )
+    db.add(new_user)
+    db.flush()
+
+    AuditService.record(
+        db,
+        action="admin.user.create",
+        outcome="success",
+        actor_user=admin_user,
+        target_type="User",
+        target_id=new_user.id,
+        status_code=201,
+        ip_address=get_client_ip(request),
+        details={"email": new_user.email, "role": payload.role.value, "is_active": payload.is_active},
+    )
+    db.commit()
+    db.refresh(new_user)
+    return build_user_response(new_user)
 
 
 @router.patch("/users/{user_id}/role", response_model=UserResponse)

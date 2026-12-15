@@ -70,6 +70,33 @@ async function authFetch<T>(
   return (await response.json()) as T;
 }
 
+export interface BootstrapStatus {
+  needs_initial_admin: boolean;
+  bootstrap_secret_configured: boolean;
+  public_registration_enabled: boolean;
+}
+
+export async function getBootstrapStatus(): Promise<BootstrapStatus> {
+  return authFetch<BootstrapStatus>("/api/v1/auth/bootstrap-status", { method: "GET" }, false);
+}
+
+export async function bootstrapInitialAdmin(params: {
+  bootstrap_secret: string;
+  full_name: string;
+  email: string;
+  password: string;
+  confirm_password: string;
+}): Promise<AuthUser> {
+  return authFetch<AuthUser>(
+    "/api/v1/auth/bootstrap-admin",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    false
+  );
+}
+
 export async function loginUser(
   email: string,
   password: string
@@ -154,6 +181,20 @@ export async function adminListUsers(params: {
   );
 }
 
+export async function adminCreateUser(params: {
+  full_name: string;
+  email: string;
+  password: string;
+  confirm_password: string;
+  role: UserRole;
+  is_active: boolean;
+}): Promise<AuthUser> {
+  return authFetch<AuthUser>("/api/v1/admin/users", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+}
+
 export async function adminUpdateUserRole(
   userId: number,
   role: UserRole
@@ -190,3 +231,4 @@ export async function adminListAuditLogs(params: {
     { method: "GET" }
   );
 }
+

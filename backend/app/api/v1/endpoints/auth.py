@@ -1,7 +1,7 @@
 """
 SuperScout Backend — Authentication API Endpoints
 """
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -10,6 +10,8 @@ from app.db.session import get_db
 from app.models.auth import User
 from app.schemas.auth import (
     AuthTokenResponse,
+    BootstrapAdminRequest,
+    BootstrapStatusResponse,
     ChangePasswordRequest,
     LoginRequest,
     RegisterRequest,
@@ -61,6 +63,30 @@ def _clear_auth_cookies(response: Response) -> None:
     )
 
 
+@router.get("/bootstrap-status", response_model=BootstrapStatusResponse)
+def get_bootstrap_status(db: Session = Depends(get_db)):
+    """Return non-sensitive onboarding status (whether initial Admin setup is needed and public registration state)."""
+    return AuthService.get_bootstrap_status(db)
+
+
+@router.post(
+    "/bootstrap-admin",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("auth_bootstrap_admin", max_requests=5, window_seconds=60))],
+)
+def bootstrap_initial_admin(
+    req: BootstrapAdminRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Create the very first Administrator account ONLY when zero Admins exist in the database
+    and caller supplies the matching server-side ADMIN_BOOTSTRAP_SECRET.
+    """
+    return AuthService.bootstrap_initial_admin(db, req, ip_address=get_client_ip(request))
+
+
 @router.post(
     "/register",
     response_model=UserResponse,
@@ -72,7 +98,12 @@ def register(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Register a new least-privileged Read-only user account."""
+    """Register a new least-privileged Read-only user account when ALLOW_PUBLIC_REGISTRATION is enabled."""
+    if not get_settings().ALLOW_PUBLIC_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is disabled. Accounts must be created by an Administrator.",
+        )
     return AuthService.register_user(db, req, ip_address=get_client_ip(request))
 
 

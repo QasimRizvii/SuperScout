@@ -65,6 +65,8 @@ Safeguards on Administrator operations:
 | `TRUSTED_PROXY_COUNT` | Reverse proxy hops in front of FastAPI | `1` on Render |
 | `RATE_LIMIT_ENABLED` | Enable DB rate-limiter (`true`) | `true` |
 | `ENABLE_API_DOCS` | Expose Swagger/ReDoc (`false` in prod) | `false` |
+| `ALLOW_PUBLIC_REGISTRATION` | Allow public `/auth/register` (`false` = Admin-only provisioning) | `false` |
+| `ADMIN_BOOTSTRAP_SECRET` | Optional one-time secret for `/login` initial Admin creation when `0` admins exist | Unset once Admin exists |
 | `NEXT_PUBLIC_API_URL` | FastAPI base URL for Next.js client | Render backend `https://...` URL |
 
 ---
@@ -72,16 +74,12 @@ Safeguards on Administrator operations:
 ## 5. Administrator Bootstrap & Verification Commands
 
 ### Initial Administrator Bootstrap (No Hardcoded Passwords)
-Run from `superscout/backend` after `alembic upgrade head`:
+1. **Option A — Server CLI (Recommended):** Run from `superscout/backend` after `alembic upgrade head`:
 ```bash
-# Option A: Interactive hidden prompt
 python -m app.services.auth.cli create-admin --email admin@yourfranchise.com --name "Platform Admin"
-
-# Option B: From environment variable
-export ADMIN_BOOTSTRAP_PASSWORD="Your-Strong-Unique-Password!1"
-python -m app.services.auth.cli create-admin --email admin@yourfranchise.com --name "Platform Admin" --password-env ADMIN_BOOTSTRAP_PASSWORD
-unset ADMIN_BOOTSTRAP_PASSWORD
 ```
+2. **Option B — One-Time Setup on `/login` (`Admins == 0` only):** Set `ADMIN_BOOTSTRAP_SECRET` (`>= 8` chars) in `.env`, open `/login` → **Create First Admin**, enter the setup key and Admin credentials, then remove `ADMIN_BOOTSTRAP_SECRET`. Automatically locks permanently once the first Admin exists.
+3. **Ongoing Account Provisioning:** Signed-in Administrators create Scout, Analyst, Read-only, or co-Administrator accounts directly inside **Admin & Audit** (`/admin/users` → `POST /api/v1/admin/users`).
 
 ### Local Development & Production Checklist
 1. Apply database migrations: `alembic upgrade head`
@@ -90,3 +88,4 @@ unset ADMIN_BOOTSTRAP_PASSWORD
 4. Run full security & regression tests:
    - Backend: `pytest` (includes `tests/test_phase2_auth_rbac.py` with PostgreSQL integration when `DATABASE_URL` is reachable)
    - Frontend: `npx tsc --noEmit && npm run lint && npm run build`
+

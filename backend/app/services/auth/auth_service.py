@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import hmac
 from typing import Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -21,7 +21,13 @@ from app.core.security import (
 )
 from app.models.auth import User, UserSession
 from app.models.enums import UserRole
-from app.schemas.auth import AuthTokenResponse, RegisterRequest, UserResponse
+from app.schemas.auth import (
+    AuthTokenResponse,
+    BootstrapAdminRequest,
+    BootstrapStatusResponse,
+    RegisterRequest,
+    UserResponse,
+)
 from app.services.auth.audit_service import AuditService
 from app.services.auth.permissions import ROLE_PERMISSIONS
 
@@ -48,6 +54,115 @@ def build_user_response(user: User) -> UserResponse:
 
 
 class AuthService:
+    @staticmethod
+    def get_bootstrap_status(db: Session) -> BootstrapStatusResponse:
+        settings = get_settings()
+        admin_count = int(
+            db.scalar(
+                select(func.count(User.id)).where(User.role == UserRole.ADMIN)
+            )
+            or 0
+        )
+        secret_ready = bool(settings.ADMIN_BOOTSTRAP_SECRET and len(settings.ADMIN_BOOTSTRAP_SECRET.strip()) >= 8)
+        return BootstrapStatusResponse(
+            needs_initial_admin=(admin_count == 0),
+            bootstrap_secret_configured=secret_ready,
+            public_registration_enabled=bool(settings.ALLOW_PUBLIC_REGISTRATION),
+        )
+
+    @staticmethod
+    def bootstrap_initial_admin(
+        db: Session,
+        req: BootstrapAdminRequest,
+        *,
+        ip_address: Optional[str] = None,
+    ) -> UserResponse:
+        settings = get_settings()
+        expected_secret = (settings.ADMIN_BOOTSTRAP_SECRET or "").strip()
+        if not expected_secret or len(expected_secret) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Initial Administrator web setup is disabled. Configure ADMIN_BOOTSTRAP_SECRET or use the server CLI.",
+            )
+
+        admin_count = int(
+            db.scalar(
+                select(func.count(User.id)).where(User.role == UserRole.ADMIN)
+            )
+            or 0
+        )
+        if admin_count > 0:
+            AuditService.record(
+                db,
+                action="auth.bootstrap_admin",
+                outcome="denied",
+                actor_email=req.email,
+                status_code=403,
+                ip_address=ip_address,
+                details={"reason": "admin_already_exists"},
+                commit=True,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Initial Administrator is already configured. Sign in as an Administrator instead.",
+            )
+
+        if not hmac.compare_digest(req.bootstrap_secret.strip(), expected_secret):
+            AuditService.record(
+                db,
+                action="auth.bootstrap_admin",
+                outcome="failure",
+                actor_email=req.email,
+                status_code=403,
+                ip_address=ip_address,
+                details={"reason": "invalid_bootstrap_secret"},
+                commit=True,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid setup key.",
+            )
+
+        if req.password != req.confirm_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password and confirmation password do not match.",
+            )
+
+        email = normalize_email(req.email)
+        if db.scalar(select(User).where(User.email == email)):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+
+        admin = User(
+            full_name=req.full_name,
+            email=email,
+            password_hash=hash_password(req.password),
+            role=UserRole.ADMIN,
+            is_active=True,
+            is_verified=True,
+            token_version=1,
+        )
+        db.add(admin)
+        db.flush()
+
+        AuditService.record(
+            db,
+            action="auth.bootstrap_admin",
+            outcome="success",
+            actor_user=admin,
+            target_type="User",
+            target_id=admin.id,
+            status_code=201,
+            ip_address=ip_address,
+            details={"assigned_role": UserRole.ADMIN.value},
+        )
+        db.commit()
+        db.refresh(admin)
+        return build_user_response(admin)
+
     @staticmethod
     def register_user(
         db: Session,

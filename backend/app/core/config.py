@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     ENABLE_API_DOCS: Optional[bool] = None
     LOGIN_MAX_FAILED_ATTEMPTS: int = 5
     LOGIN_LOCKOUT_MINUTES: int = 15
+    ALLOW_PUBLIC_REGISTRATION: bool = False
+    ADMIN_BOOTSTRAP_SECRET: str = ""
 
     @property
     def is_production(self) -> bool:

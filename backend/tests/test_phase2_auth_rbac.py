@@ -99,7 +99,12 @@ def test_password_hashing_argon2id():
     assert verify_password("WrongPass!123", h1) is False
 
 
-def test_registration_validation_and_role_escalation_blocked(anon: TestClient, sec_db: Session):
+def test_registration_validation_and_role_escalation_blocked(
+    anon: TestClient, sec_db: Session, monkeypatch
+):
+    # Explicitly enable public registration for validation & escalation checks
+    monkeypatch.setattr(get_settings(), "ALLOW_PUBLIC_REGISTRATION", True)
+
     # Invalid email
     r_bad_email = anon.post(
         "/api/v1/auth/register",
@@ -165,6 +170,120 @@ def test_registration_validation_and_role_escalation_blocked(anon: TestClient, s
         },
     )
     assert r_dup.status_code == 409
+
+
+def test_initial_admin_bootstrap_and_admin_user_provisioning(
+    anon: TestClient, sec_db: Session, monkeypatch
+):
+    # Public self-registration is disabled by default (admin-only provisioning)
+    r_disabled = anon.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Public User",
+            "email": "public@superscout.test",
+            "password": "StrongPassword!1",
+            "confirm_password": "StrongPassword!1",
+        },
+    )
+    assert r_disabled.status_code == 403
+
+    # Status shows initial admin needed and public registration disabled
+    st1 = anon.get("/api/v1/auth/bootstrap-status")
+    assert st1.status_code == 200
+    assert st1.json()["needs_initial_admin"] is True
+    assert st1.json()["public_registration_enabled"] is False
+
+    # Unconfigured ADMIN_BOOTSTRAP_SECRET blocks web bootstrap (403)
+    monkeypatch.setattr(get_settings(), "ADMIN_BOOTSTRAP_SECRET", "")
+    r_no_sec = anon.post(
+        "/api/v1/auth/bootstrap-admin",
+        json={
+            "bootstrap_secret": "anything123",
+            "full_name": "First Admin",
+            "email": "first.admin@superscout.test",
+            "password": "StrongAdmin!2026",
+            "confirm_password": "StrongAdmin!2026",
+        },
+    )
+    assert r_no_sec.status_code == 403
+
+    # Configure setup secret and test wrong vs valid secret
+    monkeypatch.setattr(get_settings(), "ADMIN_BOOTSTRAP_SECRET", "OneTimeSetupSecret!2026")
+    st2 = anon.get("/api/v1/auth/bootstrap-status")
+    assert st2.json()["bootstrap_secret_configured"] is True
+
+    r_bad_sec = anon.post(
+        "/api/v1/auth/bootstrap-admin",
+        json={
+            "bootstrap_secret": "wrong-secret",
+            "full_name": "First Admin",
+            "email": "first.admin@superscout.test",
+            "password": "StrongAdmin!2026",
+            "confirm_password": "StrongAdmin!2026",
+        },
+    )
+    assert r_bad_sec.status_code == 403
+
+    r_boot = anon.post(
+        "/api/v1/auth/bootstrap-admin",
+        json={
+            "bootstrap_secret": "OneTimeSetupSecret!2026",
+            "full_name": "First Admin",
+            "email": "first.admin@superscout.test",
+            "password": "StrongAdmin!2026",
+            "confirm_password": "StrongAdmin!2026",
+        },
+    )
+    assert r_boot.status_code == 201
+    assert r_boot.json()["role"] == "admin"
+
+    # Second bootstrap attempt permanently blocked once an admin exists
+    assert anon.get("/api/v1/auth/bootstrap-status").json()["needs_initial_admin"] is False
+    r_boot_twice = anon.post(
+        "/api/v1/auth/bootstrap-admin",
+        json={
+            "bootstrap_secret": "OneTimeSetupSecret!2026",
+            "full_name": "Second Admin",
+            "email": "second.admin@superscout.test",
+            "password": "StrongAdmin!2026",
+            "confirm_password": "StrongAdmin!2026",
+        },
+    )
+    assert r_boot_twice.status_code == 403
+
+    # Sign in as created Admin and provision a Scout via POST /admin/users
+    admin_hdrs = _login_and_get_headers(anon, "first.admin@superscout.test", "StrongAdmin!2026")
+    r_prov = anon.post(
+        "/api/v1/admin/users",
+        headers=admin_hdrs,
+        json={
+            "full_name": "Lead Scout",
+            "email": "lead.scout@superscout.test",
+            "password": "ScoutPassword!2026",
+            "confirm_password": "ScoutPassword!2026",
+            "role": "scout",
+            "is_active": True,
+        },
+    )
+    assert r_prov.status_code == 201
+    assert r_prov.json()["role"] == "scout"
+
+    # Scout cannot create users via POST /admin/users (403)
+    scout_hdrs = _login_and_get_headers(anon, "lead.scout@superscout.test", "ScoutPassword!2026")
+    assert (
+        anon.post(
+            "/api/v1/admin/users",
+            headers=scout_hdrs,
+            json={
+                "full_name": "Unauthorized",
+                "email": "unauth.created@superscout.test",
+                "password": "ScoutPassword!2026",
+                "confirm_password": "ScoutPassword!2026",
+                "role": "read_only",
+            },
+        ).status_code
+        == 403
+    )
 
 
 def test_login_lockout_inactive_and_session_lifecycle(anon: TestClient, sec_app, sec_db: Session):
@@ -567,3 +686,4 @@ def test_postgresql_auth_rbac_audit_integration():
             if u:
                 cleanup_db.delete(u)
             cleanup_db.commit()
+

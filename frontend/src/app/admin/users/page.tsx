@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  UserPlus,
   Users,
 } from "lucide-react";
 
@@ -16,6 +17,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { useAuth } from "@/context/AuthContext";
 import {
+  adminCreateUser,
   adminListAuditLogs,
   adminListUsers,
   adminUpdateUserRole,
@@ -45,6 +47,16 @@ export default function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [auditActionFilter, setAuditActionFilter] = useState("");
   const [busyUserId, setBusyUserId] = useState<number | null>(null);
+
+  // Admin Create Account form state
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newRole, setNewRole] = useState<UserRole>("scout");
+  const [newPassword, setNewPassword] = useState("");
+  const [newConfirmPassword, setNewConfirmPassword] = useState("");
+  const [newIsActive, setNewIsActive] = useState(true);
+  const [creating, setCreating] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -122,6 +134,38 @@ export default function AdminUsersPage() {
     }
   };
 
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    if (newPassword !== newConfirmPassword) {
+      setError("Password and confirmation password do not match.");
+      return;
+    }
+    setCreating(true);
+    try {
+      const created = await adminCreateUser({
+        full_name: newName.trim(),
+        email: newEmail.trim(),
+        password: newPassword,
+        confirm_password: newConfirmPassword,
+        role: newRole,
+        is_active: newIsActive,
+      });
+      setUsers((prev) => [created, ...prev]);
+      setFeedback(`Created ${created.role} account for ${created.email}.`);
+      setNewName("");
+      setNewEmail("");
+      setNewPassword("");
+      setNewConfirmPassword("");
+      setShowCreateForm(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create user.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header
@@ -158,14 +202,26 @@ export default function AdminUsersPage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void (tab === "users" ? loadUsers() : loadAudit())}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] text-xs text-slate-200"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            {tab === "users" && (
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {showCreateForm ? "Close Form" : "Create Account"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void (tab === "users" ? loadUsers() : loadAudit())}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] text-xs text-slate-200"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -180,6 +236,105 @@ export default function AdminUsersPage() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{feedback}</span>
           </div>
+        )}
+
+        {tab === "users" && showCreateForm && (
+          <Card className="border-emerald-500/25 bg-emerald-950/10">
+            <CardHeader className="px-6 py-4 border-b border-white/[0.06]">
+              <h2 className="text-sm font-semibold text-white">
+                Create Platform Account (Administrator Only)
+              </h2>
+              <p className="text-xs text-slate-400">
+                Provision Scout, Analyst, Read-only, or co-Administrator accounts directly
+              </p>
+            </CardHeader>
+            <CardBody className="p-6">
+              <form
+                onSubmit={handleCreateUser}
+                className="grid grid-cols-1 md:grid-cols-3 gap-4"
+              >
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Rahul Dravid"
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0B1220] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="scout@franchise.com"
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0B1220] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Assigned Role</label>
+                  <select
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as UserRole)}
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0B1220] px-3 py-2 text-xs text-white"
+                  >
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    Password (10+ chars, upper/lower/digit/symbol)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={10}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0B1220] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Confirm Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={10}
+                    value={newConfirmPassword}
+                    onChange={(e) => setNewConfirmPassword(e.target.value)}
+                    className="w-full rounded-xl border border-white/[0.1] bg-[#0B1220] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div className="flex items-end justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs text-slate-300 py-2">
+                    <input
+                      type="checkbox"
+                      checked={newIsActive}
+                      onChange={(e) => setNewIsActive(e.target.checked)}
+                      className="rounded border-white/20 bg-[#0B1220]"
+                    />
+                    Active immediately
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 text-slate-950 font-semibold text-xs transition"
+                  >
+                    {creating ? "Creating..." : "Provision Account"}
+                  </button>
+                </div>
+              </form>
+            </CardBody>
+          </Card>
         )}
 
         {tab === "users" && (
@@ -402,3 +557,4 @@ export default function AdminUsersPage() {
     </div>
   );
 }
+
