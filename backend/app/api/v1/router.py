@@ -23,6 +23,7 @@ from app.api.v1.endpoints import (
     match_intelligence,
     historical,
     data_centre,
+    stadium_analytics,
 )
 from app.services.auth.dependencies import require_permission
 from app.services.auth.permissions import Permission
@@ -104,3 +105,4 @@ router.include_router(
     dependencies=[Depends(require_permission(Permission.ANALYTICS_READ))],
 )
 router.include_router(data_centre.router)
+router.include_router(stadium_analytics.router)

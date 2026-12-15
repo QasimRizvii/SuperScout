@@ -26,6 +26,12 @@ from app.models.auction import Auction, AuctionTransaction
 from app.models.scouting import ScoutingWatchlist, ScoutingNote
 from app.models.provenance import DataProvenanceLog
 from app.models.auth import User, UserSession, AuditLog, RateLimitBucket
+from app.models.stadium import (
+    StadiumProfile,
+    CompetitionFieldingRule,
+    FieldPlacementConfig,
+    PlatformConfig,
+)
 from app.models.foundation import (
     DataSource,
     DataImportRun,
@@ -74,5 +80,9 @@ __all__ = [
     "UserSession",
     "AuditLog",
     "RateLimitBucket",
+    "StadiumProfile",
+    "CompetitionFieldingRule",
+    "FieldPlacementConfig",
+    "PlatformConfig",
 ]
 

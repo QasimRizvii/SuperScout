@@ -71,6 +71,13 @@ class Settings(BaseSettings):
     ALLOW_PUBLIC_REGISTRATION: bool = False
     ADMIN_BOOTSTRAP_SECRET: str = ""
 
+    # ── Stadium, Weather & Live Cricket Providers ─────────────────────────────
+    WEATHER_PROVIDER: str = "open_meteo"  # open_meteo | openweathermap
+    OPENWEATHER_API_KEY: str = ""
+    WEATHER_CACHE_TTL_SECONDS: int = 600
+    LIVE_CRICKET_PROVIDER: str = "manual"  # manual | cricapi
+    CRICAPI_KEY: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
