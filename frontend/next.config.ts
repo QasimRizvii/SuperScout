@@ -6,8 +6,8 @@ const nextConfig: NextConfig = {
   // Enable React Strict Mode for better development warnings
   reactStrictMode: true,
 
-  // Output standalone build for Docker deployment
-  output: "standalone",
+  // Output standalone build for Docker deployment (use default Next.js output on Vercel)
+  ...(process.env.VERCEL ? {} : { output: "standalone" }),
 
   // Expose environment variables to the browser
   env: {

@@ -827,6 +827,17 @@ Implementation of the individual intelligence engines will be carried out increm
 
 ---
 
+# 🌐 Deployment Architecture (Vercel + Render)
+
+* **Production Frontend (Vercel):** https://super-scout-two.vercel.app
+  * Connected GitHub repository: `QasimRizvii/SuperScout` (`main`)
+  * Root Directory: `frontend` (`framework: nextjs`, `buildCommand: npm run build`, `outputDirectory: .next`)
+  * Required Vercel Environment Variable: `NEXT_PUBLIC_API_URL` pointing to your deployed Render FastAPI service (`https://<your-backend>.onrender.com`)
+* **Backend API (Render + PostgreSQL):** Configured via [`render.yaml`](render.yaml)
+  * Required Render Environment Variables: `DATABASE_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `ALLOWED_ORIGINS=https://super-scout-two.vercel.app`
+
+---
+
 # 🤝 Contribution
 
 SuperScout is currently under active development.

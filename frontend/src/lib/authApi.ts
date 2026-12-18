@@ -34,11 +34,29 @@ async function authFetch<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    credentials: "include",
-    headers,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      credentials: "include",
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error(
+        `Backend request to ${API_BASE_URL} timed out (Render free-tier instances may need ~30s to wake up). Please retry.`
+      );
+    }
+    throw new Error(
+      `Cannot connect to SuperScout backend (${API_BASE_URL}). Verify the backend service is running, NEXT_PUBLIC_API_URL is set on Vercel, and ALLOWED_ORIGINS includes this frontend URL.`
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (response.status === 401 && retryOn401) {
     const refreshed = await refreshAccessToken();
